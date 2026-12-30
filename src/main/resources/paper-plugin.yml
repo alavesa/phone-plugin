@@ -7,6 +7,13 @@ authors: [Piia Alavesa]
 
 # /phone is registered with Brigadier (LifecycleEvents.COMMANDS) in phone/PhoneCommand, not here.
 
+dependencies:
+  server:
+    # optional: when installed, the combined pack replaces this plugin's own pack push and HTTP port
+    PackCombiner:
+      load: BEFORE
+      required: false
+
 permissions:
   phone.admin:
     description: Everything, including /phone reload, mute and open

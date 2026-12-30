@@ -150,6 +150,8 @@ public final class PackService implements Listener {
         sha1 = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-1").digest(zip));
         packId = UUID.nameUUIDFromBytes(("phone-pack:" + sha1).getBytes(StandardCharsets.UTF_8));
         Files.writeString(new File(plugin.getDataFolder(), "phone-pack.zip.sha1").toPath(), sha1 + "\n");
+        PackCombinerHook.register("Phone", zipFile().toPath(), 350);
+        PackCombinerHook.updated("Phone", true);
         if (replaced > 0) plugin.getLogger().info("Resource pack built with " + replaced + " file(s) from textures/ and pack/");
         return true;
     }
@@ -234,7 +236,9 @@ public final class PackService implements Listener {
                 if (mode == PhoneConfig.PackMode.AUTO) mode = PhoneConfig.PackMode.BUILTIN;
             }
         }
-        if (mode == PhoneConfig.PackMode.BUILTIN) {
+        if (mode == PhoneConfig.PackMode.BUILTIN && PackCombinerHook.present()) {
+            plugin.getLogger().info("PackCombiner is installed: Phone opens no pack port of its own (resource-pack.builtin.port " + cfg.packPort + " stays closed).");
+        } else if (mode == PhoneConfig.PackMode.BUILTIN) {
             try {
                 http = new PackHttpServer(cfg.packBind, cfg.packPort, Files.readAllBytes(zipFile().toPath()), sha1);
                 delivery = "builtin";
@@ -259,6 +263,7 @@ public final class PackService implements Listener {
     }
 
     public void stop() {
+        PackCombinerHook.unregister("Phone");
         if (http != null) http.stop();
         http = null;
         if (samePort != null) samePort.uninstall();
@@ -334,6 +339,10 @@ public final class PackService implements Listener {
             return false;
         }
         if (uri == null || packId == null) return false;
+        if (PackCombinerHook.handlingDelivery()) {   // PackCombiner sends the one combined pack; checked at send time so a failed combiner falls back to this
+            states.put(player.getUniqueId(), State.PENDING);
+            return true;
+        }
         ResourcePackRequest.Builder request = ResourcePackRequest.resourcePackRequest()
                 .packs(ResourcePackInfo.resourcePackInfo().id(packId).uri(uri).hash(sha1).build())
                 .replace(false)
@@ -356,6 +365,11 @@ public final class PackService implements Listener {
 
     @EventHandler
     public void onStatus(PlayerResourcePackStatusEvent e) {
+        if (packId != null && PackCombinerHook.COMBINED_ID.equals(e.getID()) && PackCombinerHook.handlingDelivery()) {
+            // the combined pack stands in for ours: answer this handler (and anyone else listening) under our own id
+            Bukkit.getPluginManager().callEvent(new PlayerResourcePackStatusEvent(e.getPlayer(), packId, e.getStatus()));
+            return;
+        }
         if (packId == null || !packId.equals(e.getID())) return;
         Player player = e.getPlayer();
         switch (e.getStatus()) {
